@@ -11,6 +11,19 @@
 #   xfs/136 — legacy golden output hardcodes inum=67 from ancient mkfs
 #     geometry (modern mkfs: 131); fails with progs 6.6.0 AND 7.1.1 —
 #     env-class, arguably an upstream test bug.
+# 2026-12-15 re-pin (xfs-for-next 22d6f14a698a, full xfsprogs 7.1.1
+# toolset incl. xfs_copy/xfs_mdrestore): 1105 pass, baseline 3 -> 5.
+# Both additions also fail on the July kernel (xfs-for-next-0724), so
+# neither is a kernel regression:
+#   xfs/841 — mkfs.xfs -p reproducibility: first image hash differs from
+#     the 2nd/3rd. Was notrun in July (old mkfs lacked -p). Tooling-class;
+#     recheck at the next xfsprogs bump.
+#   generic/622 — OPEN, untriaged: "lazytime atime wasn't persisted by
+#     eviction" (mtime/ctime cases pass). Passed 2026-07-25, passes on
+#     btrfs today; not parent=1 or exchange=1 alone. Rig-side change after
+#     Jul 25 suspected.
+generic/622
 generic/791
 xfs/013
 xfs/136
+xfs/841

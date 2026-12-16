@@ -31,13 +31,20 @@ if [ -n "$first" ]; then
 	# that trips the harness' _check_if_dev_already_mounted on the next
 	# test (the KVM 441/777 abort chain).
 	[ "$first" = "$mnt" ] && exit 0
+	# propagation of the mount we are about to cover, sampled before the
+	# bind: a fresh mount(2) under a shared parent comes up shared.
+	pprop=$(findmnt -n -o PROPAGATION --target "$mnt" 2>/dev/null)
 	mount -i --bind "$first" "$mnt" || exit 1
 	# a fresh mount(2) of a device is NOT a propagation peer of existing
 	# mounts of that device; a bind joins the source's peer group when the
 	# source is shared, leaking submounts across "independent" mountpoints
-	# (generic/409/411 extra mount-table entries). Reset to private; tests
-	# that want sharing set it explicitly afterwards.
-	exec mount -i --make-private "$mnt"
+	# (generic/409/411 extra mount-table entries). Reset to private...
+	mount -i --make-private "$mnt" || exit 1
+	# ...then give it what a fresh kernel mount would have: shared, in a
+	# NEW peer group, iff the parent mount is shared (generic/589 expects
+	# moves into such a mount to propagate to its bind peer).
+	case "$pprop" in *shared*) exec mount -i --make-shared "$mnt" ;; esac
+	exit 0
 fi
 
 # strip options mount(8) adds that fuse2fs/libfuse doesn't accept
