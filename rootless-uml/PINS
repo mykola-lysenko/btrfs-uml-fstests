@@ -40,7 +40,7 @@ KERNEL_BTRFSTIP_FLAVOR=btrfs
 # xfstests source snapshot (built via build-xfstests-hostside.sh).
 XFSTESTS_REPO=kdave/xfstests
 XFSTESTS_REF=master
-XFSTESTS_SHA=acb6d4cb84205a8e3f19ca470cfcf7bf6d93a509
+XFSTESTS_SHA=71641219a506ac62bfa231592394265ca812670e
 
 # Userspace. (Initial kernel/xfstests SHAs were resolved retroactively from
 # recorded fetch timestamps — pre-PINS builds came from branch tarballs;

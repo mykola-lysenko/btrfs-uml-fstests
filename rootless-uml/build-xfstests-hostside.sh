@@ -34,7 +34,7 @@ unshare --map-root-user --mount bash -c "
   cd /tmp/xfsbuild && rm -f configure
   make -j\$(nproc)
 "
-log "built binaries: $(ls /tmp/xfsbuild/ltp/fsstress /tmp/xfsbuild/src/fsx 2>/dev/null | wc -l)/2"
+log "built binaries: $(ls /tmp/xfsbuild/ltp/fsstress /tmp/xfsbuild/ltp/fsx 2>/dev/null | wc -l)/2"
 
 # btrfs-progs v7.0 compat: xfstests decides whether to add `-f` to mkfs.btrfs by
 # grepping `mkfs.btrfs --help` for an indented `-f`; v7.0 prints it at column 0,

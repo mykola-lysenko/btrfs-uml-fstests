@@ -90,6 +90,11 @@ run_list(){ # $1 list-file  $2 label  [$3 slim shards] [$4 big shards]
   # notrun a failure (for curated pass lists, where a skip means the
   # environment lost something: kernel config, rootfs bits, harness).
   local list=$1 label=$2 slim=${3:-8} big=${4:-3} fs="${FS:-btrfs}"
+  # Curated gate lists hold only fast tests, so 600s catches a hang early.
+  # The full corpus has legit 600-1300s tests (btrfs/190, generic/204,
+  # 415, 416): there the runner's default (above the in-guest per-test
+  # timeout) applies unless STALL is set by the caller.
+  local stall=600; [ "$label" = full ] && stall="${STALL:-1450}"
   local excl="$EXCLUDE"
   [ "$fs" != btrfs ] && { excl="$R/exclude-known-$fs.txt"; touch "$excl"; }
   local bl="$R/devcheck-blacklist.txt"; cp "$excl" "$bl"
@@ -97,7 +102,7 @@ run_list(){ # $1 list-file  $2 label  [$3 slim shards] [$4 big shards]
   [ -x "$kern" ] || { log "stage '$label': kernel not found/executable: $kern"; return 1; }
   log "stage '$label': $(grep -cvE '^#|^\s*$' "$list") tests [$fs] kernel=$(basename "$(dirname "$kern")")"
   BASE="$BASE" KERNEL="$kern" LIST="$list" BLACKLIST="$bl" FSTYP="$fs" \
-    SHARDS=$slim BIG_SHARDS=$big STALL=600 POLL=10 \
+    SHARDS=$slim BIG_SHARDS=$big STALL=$stall POLL=10 \
     bash "$SCRIPTDIR/run-supervised.sh" > "$R/devcheck-$label.out" 2>&1
   local line; line=$(grep '^TOTAL:' "$R/devcheck-$label.out" | tail -1)
   if [ -z "$line" ]; then
