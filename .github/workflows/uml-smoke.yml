@@ -26,7 +26,10 @@ concurrency:
 
 jobs:
   uml-smoke:
-    runs-on: ubuntu-latest
+    # Pinned: the rootfs is assembled from the RUNNER's apt pool, and the
+    # scripts name noble packages (libicu74). ubuntu-latest moved to 26.04
+    # in late 2026 and broke the rootfs build on the first cache miss.
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     defaults:
       run:
