@@ -47,9 +47,16 @@ if [ ! -d "$DIR" ]; then
   else
   # -s not -f: a failed wget leaves a zero-byte file that would poison
   # every retry; delete it on failure so the next run re-downloads.
-  [ -s "${DIR}.tar.gz" ] || { log "Downloading ${REPO} ${REF}..."; \
-    wget -q "$SRC_URL" -O "${DIR}.tar.gz" \
-      || { rm -f "${DIR}.tar.gz"; log "DOWNLOAD FAILED: $SRC_URL"; exit 1; }; }
+  # Retried: codeload generates by-SHA tarballs on demand and the first
+  # request for a fresh SHA often fails after ~20s; a later one succeeds.
+  if [ ! -s "${DIR}.tar.gz" ]; then
+    log "Downloading ${REPO} ${REF}..."
+    for try in 1 2 3 4 5; do
+      wget -q "$SRC_URL" -O "${DIR}.tar.gz" && break
+      rm -f "${DIR}.tar.gz"; log "download attempt $try failed"; sleep $((try * 20))
+    done
+    [ -s "${DIR}.tar.gz" ] || { log "DOWNLOAD FAILED: $SRC_URL"; exit 1; }
+  fi
   log "Extracting ($(du -h "${DIR}.tar.gz" | cut -f1))..."
   # GitHub tarballs unpack to <repo>-<ref-slug>/ ; extract to a temp dir then
   # normalize to $DIR (avoids `tar t | head`, which trips SIGPIPE under pipefail).
