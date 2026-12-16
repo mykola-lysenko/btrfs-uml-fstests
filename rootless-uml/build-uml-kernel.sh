@@ -47,22 +47,33 @@ if [ ! -d "$DIR" ]; then
   else
   # -s not -f: a failed wget leaves a zero-byte file that would poison
   # every retry; delete it on failure so the next run re-downloads.
-  # Retried: codeload generates by-SHA tarballs on demand and the first
-  # request for a fresh SHA often fails after ~20s; a later one succeeds.
+  # codeload builds by-SHA tarballs on demand and can refuse a fresh SHA
+  # for a long time (five retries over 7 min all died at ~20s from a CI
+  # runner while the same URL worked elsewhere), so after two attempts
+  # fall back to the git transport, as the non-GitHub branch above does.
   if [ ! -s "${DIR}.tar.gz" ]; then
     log "Downloading ${REPO} ${REF}..."
-    for try in 1 2 3 4 5; do
+    for try in 1 2; do
       wget -q "$SRC_URL" -O "${DIR}.tar.gz" && break
-      rm -f "${DIR}.tar.gz"; log "download attempt $try failed"; sleep $((try * 20))
+      rm -f "${DIR}.tar.gz"; log "download attempt $try failed"; sleep 20
     done
-    [ -s "${DIR}.tar.gz" ] || { log "DOWNLOAD FAILED: $SRC_URL"; exit 1; }
   fi
-  log "Extracting ($(du -h "${DIR}.tar.gz" | cut -f1))..."
-  # GitHub tarballs unpack to <repo>-<ref-slug>/ ; extract to a temp dir then
-  # normalize to $DIR (avoids `tar t | head`, which trips SIGPIPE under pipefail).
-  rm -rf _extract && mkdir _extract
-  tar xf "${DIR}.tar.gz" -C _extract
-  mv _extract/* "$DIR"; rmdir _extract
+  if [ -s "${DIR}.tar.gz" ]; then
+    log "Extracting ($(du -h "${DIR}.tar.gz" | cut -f1))..."
+    # GitHub tarballs unpack to <repo>-<ref-slug>/ ; extract to a temp dir then
+    # normalize to $DIR (avoids `tar t | head`, which trips SIGPIPE under pipefail).
+    rm -rf _extract && mkdir _extract
+    tar xf "${DIR}.tar.gz" -C _extract
+    mv _extract/* "$DIR"; rmdir _extract
+  else
+    gitref="$REF"; echo "$REF" | grep -qE '^[0-9a-f]{7,40}$' || gitref="refs/$REF"
+    log "Tarball unavailable; shallow-fetching https://github.com/${REPO} ${gitref}..."
+    git init -q "$DIR"
+    git -C "$DIR" fetch -q --depth 1 "https://github.com/${REPO}" "$gitref" \
+      || { log "DOWNLOAD FAILED: $SRC_URL and git fetch"; rm -rf "$DIR"; exit 1; }
+    git -C "$DIR" checkout -q FETCH_HEAD
+    git -C "$DIR" rev-parse FETCH_HEAD > "$DIR/.source-sha"
+  fi
   fi
   # Apply local kernel patches once, on fresh extraction (e.g. the experimental
   # UML adaptive-spin handoff). Set UML_PATCHES=none to skip.
