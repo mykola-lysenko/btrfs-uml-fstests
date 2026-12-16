@@ -58,7 +58,11 @@ advance)
   # keep the pin's naming convention: strip a trailing -MMDD, restamp
   name="${cur%-[0-9][0-9][0-9][0-9]}-$stamp"
   log "$PIN: ${old:0:12} -> ${tip:0:12}; building linux-$name (flavor=$flavor) by SHA..."
-  REPO="$repo" REF="$tip" NAME="$name" FLAVOR="$flavor" bash "$SCRIPTDIR/build-uml-kernel.sh"
+  # A failed download/build must NOT move the pin: PINS would then name a
+  # kernel that does not exist (bit us 2026-12-15, codeload fetch failure).
+  REPO="$repo" REF="$tip" NAME="$name" FLAVOR="$flavor" bash "$SCRIPTDIR/build-uml-kernel.sh" \
+    && [ -x "${BASE:-$HOME/uml-smoke}/linux-$name/linux" ] \
+    || { log "$PIN: build FAILED — PINS left unchanged"; exit 1; }
   sed -i -e "s|^${PIN}_SHA=.*|${PIN}_SHA=$tip|" \
          -e "s|^${PIN}_NAME=.*|${PIN}_NAME=$name|" \
          -e "s|^PIN_DATE=.*|PIN_DATE=$(date +%F)|" "$PINSFILE"

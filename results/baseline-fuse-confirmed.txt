@@ -5,6 +5,9 @@
 # fuse2fs -o kernel + remember=-1 helper, mount.fuse block-device
 # dispatcher, remount/bind parity, e2fsprogs 1.47.4 judge, _mkfs_dev +
 # _check remount + generic/020 sizing harness patches.
+# 2026-12-15 re-pin (mainline d74658b96e25, 7.4-rc7): same 15, new=0
+# (228 pass). generic/589 briefly regressed from the helper's bind
+# branch dropping shared propagation; fixed in mount.fuse.fuse2fs.
 #
 # Cluster A: handle decode after unlink/eviction — inherent-fuse protocol
 generic/035
