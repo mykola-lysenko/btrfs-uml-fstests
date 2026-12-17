@@ -9,7 +9,7 @@
 # (228 pass). generic/589 briefly regressed from the helper's bind
 # branch dropping shared propagation; fixed in mount.fuse.fuse2fs.
 # 2026-12-16 xfstests advance to 71641219a506: 15 -> 17, both additions
-# are tests new upstream (see the last block).
+# are tests new upstream. 2026-12-17: 17 -> 16 (see the last block).
 #
 # Cluster A: handle decode after unlink/eviction — inherent-fuse protocol
 generic/035
@@ -33,11 +33,16 @@ generic/441
 generic/484
 # Cluster E: statx attribute flags not in fuse protocol
 generic/424
-# New upstream tests, 2026-12-16 — not yet deep-triaged
-# generic/798: cachestat reports Dirty: 0 after a buffered write; presumed
-# inherent (no writeback cache in this fuse2fs setup), NOT verified.
+# New upstream test, 2026-12-16; triaged 2026-12-17
+# generic/798: INHERENT to this setup — cachestat reports Dirty: 0 after a
+# buffered write because fuse2fs does not negotiate FUSE_WRITEBACK_CACHE
+# (FUSE_INIT reply flags 0x4050f039, bit 16 clear), so the kernel writes
+# through synchronously and pages are never dirty. The test excludes dax
+# and sync mounts for the same reason; upstream _notrun candidate.
 generic/798
-# generic/795: OPEN — drop_caches vs fsstress vs repeated reads; a file
-# and its copy differ at byte 1, fails solo too. Possible fuse/fuse2fs
-# data-consistency bug; needs investigation.
-generic/795
+# generic/795 LEFT the baseline 2026-12-17: rig artefact, fixed. The
+# harness ran mkfs.ext4 on scratch while the just-unmounted fuse2fs
+# daemon still held the device; mke2fs refused, the error was discarded,
+# and the test compared new files against the previous iteration's.
+# fuse2fs-mkfs-and-fsck.patch now waits for the release. Full sweep on
+# the fixed harness: new=0 known=16 fixed=1, 232 pass.

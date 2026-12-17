@@ -18,12 +18,18 @@
 #   xfs/136 — legacy golden output hardcodes inum=67 from ancient mkfs
 #     geometry (modern mkfs: 131); fails with progs 6.6.0 AND 7.1.1 —
 #     env-class, arguably an upstream test bug.
-#   xfs/841 — mkfs.xfs -p reproducibility: first image hash differs from
-#     the 2nd/3rd; also fails on the July kernel. Tooling-class; recheck
-#     at the next xfsprogs bump.
-#   generic/794 — OPEN, new upstream test: sentinel bytes survive in the
-#     gap [old EOF, block end) after extend + shutdown + remount. Presumed
-#     to need a kernel fix not yet in xfs for-next; NOT verified.
+#   xfs/841 — TEST BUG (2026-12-17): the images differ because mkfs.xfs -p
+#     copies what SEEK_DATA reports, and the test's own diff pass between
+#     iterations 1 and 2 reads every proto file, after which XFS reports
+#     the unwritten extents in them as data. Skipping the diff, reading
+#     the files first, or dropping caches makes all three hashes equal;
+#     xfsprogs 7.3.0 changes nothing. Upstream test patch candidate.
+#   generic/794 — XFS KERNEL BUG, known upstream, unfixed (2026-12-17):
+#     3/3 solo, only the append_write sub-case; passes on ext4 here.
+#     xfs_file_write_zero_eof() zeroes the gap in page cache only. The
+#     test has no _fixed_by_kernel_commit; the author and Brian Foster
+#     called it an XFS problem on the list. Recheck at each xfs advance.
+#   Evidence for both: docs/XFS-BASELINE-TRIAGE.md.
 generic/794
 xfs/136
 xfs/841

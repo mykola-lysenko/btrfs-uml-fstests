@@ -5,3 +5,8 @@
 # (terminfo, loop devices, lock helpers, mount, progs) resolved them.
 # Contract: any btrfs sweep failure is now a new-failure regression alarm.
 # History: git log this file; original list in RESIDUAL-FAILURES-TRIAGE.md.
+# 2026-12-17: btrfs/146, LOAD-FLAKY in the July and both December sweeps,
+# was a test bug (repair --force on the still-mounted fs; fails on 1000M
+# shards, passes on the 3000M retry lane and at 2000M). Patched in the rig
+# (patches-xfstests/btrfs-146-unmount-before-repair.patch); it should no
+# longer appear in LOAD-FLAKY. See docs/LOAD-FLAKY-CLASS.md.
