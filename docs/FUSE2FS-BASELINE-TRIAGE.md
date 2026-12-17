@@ -133,6 +133,80 @@ fuse getattr (flags live in the ext4 inode; the protocol doesn't carry
 them). Inherent until the fuse statx extension grows attribute support;
 fstests could _require statx attr support instead of assuming it.
 
+## New upstream tests, investigated 2026-12-17 (mainline d74658b96e25)
+
+### generic/795 — RIG ARTEFACT (harness mkfs raced the exiting daemon); fixed
+Symptom: "SCRATCH_MNT/orig3 SCRATCH_MNT/fsv3 differ: char 1, line 1",
+solo too. Looked like a fuse data-consistency bug; it is not.
+
+- Rate, unmodified test, solo: 6 of 16 runs fail (first 10: 4/10). It is
+  always file 3, always byte 1, never in the first of the test's five
+  iterations.
+- What the bytes are: the PREVIOUS iteration's `fsv3`. The test does
+  unmount -> `_scratch_mkfs` -> mount five times. In a failing iteration
+  the "fresh" scratch already contains fsv0-3, orig0-3 and stressdir with
+  mtimes from before the iteration started. The readers compare the new
+  orig3 against the old fsv3 (different random data, so byte 1 differs)
+  in the moment before the copier's first `rm`. Files 0-2 never show it
+  because their copiers have removed the stale copy before the readers
+  start. Seconds later buffered and O_DIRECT reads of both files agree:
+  nothing is corrupt.
+- Why the scratch was stale: umount(2) returns before the fuse2fs daemon
+  has exited, and the daemon holds the device open exclusively. Our
+  harness patch ran `mkfs.ext4 -Fq ... >/dev/null 2>&1` straight away;
+  mke2fs answered "/dev/ubdc is apparently in use by the system; will
+  not make a filesystem here!" (rc=1), the patch threw the message away,
+  and generic/795 does not check `_scratch_mkfs`'s status. Logged in a
+  second-base copy of common/rc: every stale iteration has mkfs rc=1,
+  every clean one rc=0.
+- Same class as the fsck race fixed in August ("umount-return !=
+  daemon-done"); the mkfs path was missed then.
+- Fix (patches-xfstests/fuse2fs-mkfs-and-fsck.patch): `_scratch_mkfs`
+  and `_test_mkfs` wait for the device to be released (the fuser loop
+  the fsck path already had, now `_fuse2fs_wait_released`), and mkfs
+  stderr is no longer discarded. With the wait: 12/12 solo runs pass,
+  60 mkfs calls all rc=0, 4 of them had to wait.
+- One variable at a time:
+
+  | variation | result |
+  |---|---|
+  | UML, mainline-1215, fuse2fs (baseline) | 6/16 fail |
+  | same, wait-for-release before mkfs | 0/12 fail |
+  | KVM (x86 7.2-rc1 image kernel, same harness) | 6/6 fail, mkfs rc=1 with the old daemon pid still alive |
+  | UML, July kernel mainline-0724 | 3/7 fail, mkfs refused in 6 of 7 runs |
+  | UML, in-kernel ext4 on mainline-1215 | 0/3 fail |
+  | plain cp-vs-readers loop, no remount (probe) | 0 mismatches in ~4000 compares |
+
+  The KVM kernel is the August x86 build, not 7.4-rc7; that is enough
+  here because the race is in userspace. fuse2fs mount options (`-o
+  kernel`, remember=-1, cache mode) were NOT varied: once the mechanism
+  was a refused mkfs, no option of the next mount can matter.
+- Not kernel, not fuse2fs, not the upstream test. (An upstream test
+  could check `_scratch_mkfs`'s status, but upstream fuse has no mkfs
+  at all.) Any fuse test that re-mkfs'es scratch right after an unmount
+  was exposed to the same silent stale-filesystem outcome before this
+  fix.
+
+### generic/798 — inherent to the setup (no writeback cache)
+cachestat reports "Dirty: 0" right after a buffered write; the test
+expects the written pages to be dirty until fsync.
+- Negotiation, from the raw FUSE_INIT exchange (strace of the daemon):
+  the kernel offers protocol 7.47 with flags 0x73fffffb, which include
+  FUSE_WRITEBACK_CACHE (bit 16); fuse2fs 1.47.4 answers 7.31 with flags
+  0x4050f039 — bit 16 clear. Its init handler only asks for
+  FUSE_CAP_IOCTL_DIR and FUSE_CAP_POSIX_ACL.
+- Without writeback cache the kernel's buffered write path copies into
+  the page cache, marks the folio uptodate and sends WRITE to the daemon
+  synchronously (fs/fuse/file.c, fuse_fill_write_pages /
+  fuse_send_write_pages); pages are never dirty, so Dirty: 0 is the
+  correct answer.
+- The test already excludes `dax` and `sync` mounts for exactly this
+  reason ("writes data back synchronously"). A fuse mount without
+  writeback cache is the same case, but it is not visible as a mount
+  option, so there is no existing helper to _notrun on. Upstream
+  suggestion: _notrun when a probe write shows Dirty: 0 immediately, or
+  a `_require` for dirty-page accounting. Stays in the baseline.
+
 ## Judgement-toolchain note
 e2fsck/mke2fs/fuse2fs now all pinned at E2FSPROGS_VER=1.47.4 (was: daemon
 1.47.4, judge+formatter 1.47.0). No verdict changed after the upgrade
@@ -140,6 +214,8 @@ e2fsck/mke2fs/fuse2fs now all pinned at E2FSPROGS_VER=1.47.4 (was: daemon
 class is closed.
 
 ## History
+- 2026-12-17: generic/795 root-caused to the harness (mkfs vs exiting
+  daemon) and fixed; generic/798 confirmed inherent. Baseline 17 -> 16.
 - 2026-08-01 deep triage: 35 -> 15 (this document).
 - 2026-07-25 sweep #9 on per-fs pin: 35 confirmed (generic/410 folded).
 - 2026-07-17 canonical baseline (sweep-8): 206 pass / 549 notrun / 34+2

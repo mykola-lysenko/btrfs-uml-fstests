@@ -1,0 +1,33 @@
+btrfs/146 runs "btrfs check --repair --force" on the scratch device while
+the filesystem is still mounted through the dm-error device (the unmount
+only happens later, in _dmerror_cleanup). The repair commits a transaction
+from userspace on top of the last on-disk commit and allocates tree blocks
+that the kernel's open transaction is already using. When the kernel has
+written such a block before the repair runs, the repair overwrites it and
+the kernel's commit at unmount then points at the wrong block:
+
+  ERROR: root [7 0] level 0 does not match 1
+  ERROR: could not setup csum tree
+
+(kept image: the csum root item points at a block-group-tree leaf). On this
+rig that happens with 1000M guests (sweep shards: 3/3 solo, 10/11 under
+load) and not with 2000M guests (0/3 solo, 0/48 under load) or on the 3000M
+solo-retry lane, which is why
+it looked like a load flake. Unmounting first: 6/6 pass at 1000M.
+Upstream candidate.
+
+--- a/tests/btrfs/146
++++ b/tests/btrfs/146
+@@ -62,6 +62,12 @@
+ # success, all done
+ _dmerror_load_working_table
+ 
++# Unmount before repairing: btrfs check --repair on a mounted filesystem
++# commits its own transaction from userspace and allocates tree blocks the
++# kernel's still-open transaction may already have written, leaving the
++# filesystem inconsistent once the kernel commits at unmount.
++_dmerror_unmount
++
+ # fs may be corrupt after this -- attempt to repair it
+ _repair_scratch_fs >> $seqres.full
+ 

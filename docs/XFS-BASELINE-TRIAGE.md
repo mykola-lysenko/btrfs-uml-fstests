@@ -1,5 +1,8 @@
 # xfs baseline sweep #1 — triage (2026-07-16)
 
+(2026-12-17: the three current baseline members are covered in
+"Open-failure investigation" below and in the xfs/136 notes.)
+
 **RESOLVED 2026-07-25:** the dm-sysfs hypothesis below was CONFIRMED
 (guest experiment: /dev/mapper/flakey-test.999 = real node 254:0, kernel
 registers dm-0) and fixed via fix candidate (b):
@@ -78,6 +81,71 @@ must all re-run before we claim xfs crash-consistency coverage.
 - **xfs/006** — [failed] (exit status, no .out.bad): error-handling test
   (uses the same sysfs error knobs!) — probably dm-sysfs cluster via a
   different failure shape. Recheck after cluster fix.
+
+## Open-failure investigation, 2026-12-17 (xfs-for-next 22d6f14a698a)
+
+Method for both: reproduce solo in the second rig base, change one thing
+per run. Probe copies of the tests lived only in the second base's test
+tree; nothing in the pinned toolset was replaced.
+
+### generic/794 — XFS kernel bug, acknowledged upstream, no fix yet
+- Fails 3/3 solo, always the same way: only the `append_write` sub-case,
+  "non-zero data in gap [4080,4096) after shutdown+remount", the gap
+  holding the 0x5a sentinel. `truncate_up` and `fallocate` pass.
+- Control: the same test passes on ext4 on mainline-1215 (7.4-rc7) in
+  this rig, so the test and the shutdown plumbing work here.
+- The test carries no `_fixed_by_kernel_commit`. It was posted by Zhang
+  Yi (fstests commit 95155ec233fa, merged 2026-05-01, posted as
+  generic/790). In review he wrote of the XFS zeroing failure "So I think
+  this is a XFS problem": `xfs_file_write_zero_eof()` zeroes the gap in
+  the page cache only and nothing forces it to disk before the size
+  update is logged. Brian Foster saw the same failure on XFS and agreed
+  it is not a test issue; Darrick Wong asked on 2026-05-12 whether
+  someone was working on it; reply: root cause identified, Brian
+  considering a fix. (Threads read through list mirrors — lore itself
+  refused automated fetches — so the lore URLs are not re-verified.)
+- Local check of the pinned tree: `fs/xfs/xfs_file.c`
+  `xfs_file_write_zero_eof()` still ends in a bare `xfs_zero_range()`
+  with no flush. No XFS fix was found in a search of the lists.
+- mainline-1215 is built without CONFIG_XFS_FS, so the test could not be
+  run with FSTYP=xfs there; whether mainline carries a fix was checked
+  by source reading only (and by the research above), not by a run.
+- Disposition: stays in the baseline as a known kernel bug. Not ours to
+  report again — it is known to the XFS developers; worth a one-line
+  "still reproduces on for-next 22d6f14a698a" only if the thread has
+  gone quiet. Recheck at every xfs pin advance.
+
+### xfs/841 — test bug (source-side hole map changes under the test)
+- Reproduces every run: hash 1 differs from hashes 2 and 3.
+- The images are all correct copies; they differ in layout. `xfs_db` on
+  images 1 and 2: same icount/ifree, but image 1 has 578 more free
+  blocks; 41 sparse files have fewer blocks in image 1 (for example one
+  extent of 17 blocks against 19, another 19 against 29). Everything
+  after the first such file shifts, hence ~34 MB of differing bytes.
+- `mkfs.xfs -p` copies file data by walking the source with
+  SEEK_DATA/SEEK_HOLE (mkfs/proto.c, same in 7.1.1 and 7.3.0). Recorded
+  before each mkfs for the same proto file: the extent map (`bmap -vp`)
+  is identical in all three iterations, the SEEK_DATA/SEEK_HOLE answers
+  are not — iteration 1 reports holes over extents flagged unwritten,
+  iterations 2 and 3 report them as data.
+- What changes in between is the test's own `_test_iteration`: `diff
+  -Naur` reads every proto file, which leaves zero-filled pages in the
+  page cache over the unwritten extents, and XFS seek reports cached
+  pages over unwritten extents as data.
+- One variable at a time (hashes 1/2/3): original — differ/same/same;
+  `sync` before iteration 1 — still differ; mkfs.xfs 7.3.0 (side
+  binary) — still differ; skip the diff step — all equal; read every
+  proto file before iteration 1 — all equal; drop caches before each
+  mkfs — all equal.
+- So mkfs.xfs is deterministic for a given hole map, and xfsprogs 7.3.0
+  does not change the result. The proto directory lives on TEST_DIR,
+  which is XFS here; on a filesystem without unwritten extents in the
+  fsstress output the test would pass.
+- Disposition: upstream test patch candidate (make the source's hole
+  map stable before the first mkfs — read the tree once, or drop caches
+  before each iteration). Worth saying in the same mail that `-p`
+  reproducibility depends on the source filesystem's SEEK_DATA answers.
+  Stays in the baseline until the test changes.
 
 ## Flaky under load (passed solo)
 generic/415, generic/691 — btrfs runs saw the same class; park.

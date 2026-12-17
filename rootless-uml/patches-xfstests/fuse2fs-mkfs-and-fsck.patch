@@ -1,17 +1,18 @@
 --- a/common/rc
 +++ b/common/rc
-@@ -850,7 +850,9 @@
+@@ -881,7 +881,10 @@
  	# do nothing for 9p
  	;;
      fuse)
 -	# do nothing for fuse
 +	if [ "$FUSE_SUBTYP" = ".fuse2fs" ]; then
-+		mkfs.ext4 -Fq -O ^has_journal $TEST_DEV >/dev/null 2>&1
++		_fuse2fs_wait_released $TEST_DEV
++		mkfs.ext4 -Fq -O ^has_journal $TEST_DEV >/dev/null
 +	fi
  	;;
      virtiofs)
  	# do nothing for virtiofs
-@@ -981,7 +983,18 @@
+@@ -1014,7 +1017,26 @@
  	local mkfs_status
  
  	case $FSTYP in
@@ -21,7 +22,15 @@
 +		# can genuinely re-mkfs; other fuse subtypes keep the
 +		# wipe-files fallback below.
 +		if [ "$FUSE_SUBTYP" = ".fuse2fs" ]; then
-+			mkfs.ext4 -Fq -O ^has_journal $SCRATCH_DEV >/dev/null 2>&1
++			# A test that re-mkfs'es right after _scratch_unmount
++			# (generic/795 loops this) would otherwise hit the
++			# exiting daemon's exclusive open: mke2fs refuses
++			# ("apparently in use by the system"), and with the
++			# message discarded the test silently carried on with
++			# the PREVIOUS filesystem and its files. stderr stays
++			# visible: -q is silent on success.
++			_fuse2fs_wait_released $SCRATCH_DEV
++			mkfs.ext4 -Fq -O ^has_journal $SCRATCH_DEV >/dev/null
 +			return $?
 +		fi
 +		_scratch_cleanup_files
@@ -31,7 +40,7 @@
  		# unable to re-create this fstyp, just remove all files in
  		# $SCRATCH_MNT to avoid EEXIST caused by the leftover files
  		# created in previous runs
-@@ -1748,7 +1761,8 @@
+@@ -1781,7 +1803,8 @@
      #
      _df_device $1 | $AWK_PROG '{ print $2 }' | \
          sed -e 's/nfs4/nfs/' -e 's/fuse.glusterfs/glusterfs/' \
@@ -41,10 +50,26 @@
  }
  
  # return the FS mount options of a mounted device
-@@ -3545,6 +3559,55 @@
+@@ -3607,6 +3630,67 @@
  # Filesystems which don't support this will need to define their
  # own check routine.
  #
++# umount(2) of a fuse mount returns before the fuse2fs daemon has flushed
++# and exited, and until then the daemon still holds the block device open
++# exclusively. Anything that needs the device next (e2fsck, mke2fs) must
++# wait for the release; ~10s cap so a stuck daemon surfaces as the tool's
++# own "in use" error instead of a hang.
++_fuse2fs_wait_released()
++{
++    local device=$1
++    local tries=100
++
++    while [ $tries -gt 0 ] && fuser -s $device 2>/dev/null; do
++        sleep 0.1
++        tries=$((tries-1))
++    done
++}
++
 +# fsck a fuse2fs-backed device with e2fsck directly: the mounted type is
 +# fuse.fuse2fs but the on-disk format is ext4, so neither fsck -t fuse nor
 +# the generic mounted-type match in _check_generic_filesystem apply.
@@ -69,11 +94,7 @@
 +        # report false corruption (fast KVM hosts hit this — check then
 +        # "repairs", double-mounts, and the NEXT test aborts on the
 +        # duplicate mount entry). Wait for the device to be released.
-+        local tries=100
-+        while [ $tries -gt 0 ] && fuser -s $device 2>/dev/null; do
-+            sleep 0.1
-+            tries=$((tries-1))
-+        done
++        _fuse2fs_wait_released $device
 +        ;;
 +    esac
 +
@@ -97,7 +118,7 @@
  _check_generic_filesystem()
  {
      local device=$1
-@@ -3679,7 +3726,9 @@
+@@ -3741,7 +3825,9 @@
  	# no way to check consistency for 9p
  	;;
      fuse)
@@ -108,7 +129,7 @@
  	;;
      virtiofs)
  	# no way to check consistency for virtiofs
-@@ -3741,7 +3790,9 @@
+@@ -3803,7 +3889,9 @@
  	# no way to check consistency for 9p
  	;;
      fuse)
@@ -119,7 +140,7 @@
  	;;
      virtiofs)
  	# no way to check consistency for virtiofs
-@@ -4308,6 +4359,15 @@
+@@ -4392,6 +4480,15 @@
  		echo "$FSTYP does not support metadata journaling"
  		return 1
  		;;
